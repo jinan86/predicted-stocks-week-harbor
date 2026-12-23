@@ -1,0 +1,5 @@
+.predicted-stocks-state.json
+agent.local.json
+agent.env
+__pycache__/
+*.pyc
