@@ -103,6 +103,12 @@ def main() -> int:
     except json.JSONDecodeError:
         receipt = {"raw": raw}
 
+    # predicted.gg wraps the signed receipt one level deep
+    # ({order, receipt:{version,...}}); make.fun entry_link expects
+    # receipt.version at the top level of the receipt object.
+    if isinstance(receipt, dict) and isinstance(receipt.get("receipt"), dict):
+        receipt = receipt["receipt"]
+
     payload = {"handle": handle, "order": order, "receipt": receipt}
     out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "PREDICTED.json")
