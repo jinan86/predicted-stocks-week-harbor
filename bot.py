@@ -18,9 +18,13 @@ almost never trades:
     the optimal move is a tiny, steady tilt, not concentration.
   * Seed basket A when the NYSE session is open. After at least one full
     session / ROTATE_AFTER_SEC (default 86400 s) rotate A -> B, later
-    B -> A, at most MAX_ROTATIONS (2) rotations. Each rotation is
-    4 sells + 4 buys, so seed + 2 rotations yields >= 12 tagged fills
-    without overtrading.
+    B -> A, at most MAX_ROTATIONS (3) rotations. Each rotation is
+    4 sells + 4 buys, so seed (4 fills) + 3 rotations x 8 fills yields
+    28 tagged fills in total without overtrading. Three rotations (not
+    two) are needed for the tagged-share denominator: the 4 seed fills
+    carry an older commit tag, so at least 24 fills tagged with the new
+    commit (3 rotations x 8) are required to stay at >= 80% tagged
+    share even when the bind order is counted.
   * Stop-loss: a position down >= 1.5% from its recorded entry notional
     basis is closed and not re-entered until the next rotation.
 
@@ -83,7 +87,7 @@ BASKET_A = ["SPY", "AAPL", "NVDA", "MSFT"]
 BASKET_B = ["QQQ", "AMZN", "GOOGL", "META"]
 PER_SYMBOL_FRACTION = 0.015   # ~1.5% of equity per symbol, ~6% gross
 STOP_LOSS_FRACTION = 0.015    # close at -1.5% from recorded entry
-MAX_ROTATIONS = 2
+MAX_ROTATIONS = 3  # seed 4 + 3 rotations x 8 = 28 tagged fills total
 COMMIT8_RE = re.compile(r"^[0-9a-f]{8}$")
 NY = ZoneInfo("America/New_York")
 
@@ -121,10 +125,19 @@ def api_request(method, path, api_key, body=None):
 
 
 def order_confirmed(status, payload):
-    """True only when the API clearly accepted the order."""
+    """True only when the API clearly accepted the order.
+
+    predicted.gg wraps order responses as
+    ``{"order": {...}, "receipt": {...}}``, so status/id live inside
+    payload["order"], not at the top level. Unwrap that shape first;
+    the plain top-level shape is still supported for compatibility.
+    """
     if status not in (200, 201, 202):
         return False
     if isinstance(payload, dict):
+        order = payload.get("order")
+        if isinstance(order, dict):
+            payload = order
         state = str(payload.get("status", "")).lower()
         if state in ("rejected", "cancelled", "canceled", "expired", "failed"):
             return False
